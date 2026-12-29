@@ -1,7 +1,7 @@
 import { db, env, json } from "../lib/core.js";
 export default async (req) => {
   if (new URL(req.url).pathname === "/api/config")
-    return json({ url: env("SUPABASE_URL"), key: env("SUPABASE_PUBLISHABLE_KEY") });
+    return json({ url: env("SUPABASE_URL"), key: env("SUPABASE_PUBLISHABLE_KEY"), turnstile: env("TURNSTILE_SITE_KEY") || "" });
   const { data, error } = await db().from("products")
     .select("id,brand,name,price_ngn,provider_stock,manual_stock,image_url")
     .eq("visible", true).order("brand").order("price_ngn").order("id");
