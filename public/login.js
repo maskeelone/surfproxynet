@@ -3,7 +3,7 @@ let mode = "in", captcha = "", widget;
 const say = (t) => ($("#msg").textContent = t);
 const recovering = location.hash.includes("type=recovery");
 const sb = await client();
-const { turnstile: siteKey } = await config;
+const { turnstile: siteKey, google: googleId } = await config;
 
 function setMode(m) {
   mode = m;
@@ -13,7 +13,8 @@ function setMode(m) {
   $("#passbox").hidden = m === "reset"; $("#pass").required = m !== "reset";
   $("#emailbox").hidden = m === "new"; $("#email").required = m !== "new";
   $("#pass").autocomplete = m === "in" ? "current-password" : "new-password";
-  $("#tabs").hidden = $("#google").hidden = m === "new";
+  $("#tabs").hidden = m === "new";
+  $("#social").hidden = m === "new" || !googleId;
   $("#forgot").hidden = m !== "in";
   $("#human").hidden = m === "new";
   say("");
@@ -29,10 +30,27 @@ const drawCaptcha = () => {
   });
 };
 
-$("#google").onclick = async () => {
-  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/dashboard.html` } });
-  if (error) say(error.message);
-};
+// Google's own button, so the logo and styling are the official ones
+async function drawGoogle() {
+  if (!googleId) return ($("#social").hidden = true);
+  if (!window.google?.accounts) return setTimeout(drawGoogle, 200);
+  const nonce = crypto.randomUUID();
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(nonce));
+  const hashed = [...new Uint8Array(hash)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  window.google.accounts.id.initialize({
+    client_id: googleId, nonce: hashed,
+    callback: async ({ credential }) => {
+      const { error } = await sb.auth.signInWithIdToken({ provider: "google", token: credential, nonce, options: { captchaToken: captcha || undefined } });
+      if (error) return say(/captcha/i.test(error.message) ? "Complete the human check, then tap Google again." : error.message);
+      location.href = "/dashboard.html";
+    },
+  });
+  window.google.accounts.id.renderButton($("#google"), {
+    theme: matchMedia("(prefers-color-scheme: dark)").matches ? "filled_black" : "outline",
+    size: "large", shape: "pill", text: "continue_with", logo_alignment: "center",
+    width: Math.min(400, $("#google").clientWidth),
+  });
+}
 
 $("#form").onsubmit = async (e) => {
   e.preventDefault();
@@ -57,3 +75,4 @@ if (recovering) setMode("new");
 else if ((await sb.auth.getSession()).data.session) location.replace("/dashboard.html");
 else { setMode(location.hash === "#up" ? "up" : "in"); }
 drawCaptcha();
+if (!recovering) drawGoogle();

@@ -1,11 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in | SurfProxyNet</title><link rel="stylesheet" href="/style.css">
+<title>Sign in | SurfProxyNet</title><link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/theme.css">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script></head><body>
-<nav class="glass"><a class="logo" href="/">SurfProxyNet</a></nav>
-<main class="auth"><section class="glass panel rise">
+<main class="auth"><picture class="brand"><source srcset="/logo-white.svg" media="(prefers-color-scheme: dark)"><img src="/logo.svg" alt="SurfProxyNet"></picture><section class="glass panel rise">
 <h2 id="title">Welcome back</h2>
 <div class="tabs" id="tabs"><button type="button" data-m="in" aria-pressed="true">Sign in</button><button type="button" data-m="up" aria-pressed="false">Sign up</button></div>
-<button type="button" id="google" class="quiet wide">Continue with Google</button>
+<div id="social"><div id="google"></div><p class="or"><span>or use email</span></p></div>
 <form id="form">
 <div id="emailbox"><label for="email">Email</label><input id="email" type="email" required autocomplete="email"></div>
 <div id="passbox"><label for="pass">Password</label><input id="pass" type="password" minlength="8" required autocomplete="current-password"></div>
