@@ -1,6 +1,6 @@
-import { $, esc, client } from "./common.js";
+import { $, esc, client, naira } from "./common.js";
 const sb = await client();
-let items = [];
+let items = [], orders = [];
 
 async function api(body) {
   const { data } = await sb.auth.getSession();
@@ -14,28 +14,52 @@ async function api(body) {
   return out;
 }
 const say = (t) => ($("#msg").textContent = t);
-const profit = (p) => p.price_ngn && p.cost_usd
-  ? `Profit before fees: ₦${Math.round(p.price_ngn - p.cost_usd * $("#rate").value).toLocaleString()}` : "No price or cost yet";
+const stock = (p) => p.manual_stock ?? p.provider_stock;
+const profit = (p) => p.price_ngn && p.cost_usd ? `Profit before fees: ${naira(Math.round(p.price_ngn - p.cost_usd * $("#rate").value))}` : "";
 
 function draw() {
-  $("#list").innerHTML = items.map((p) => `<form class="glass card" data-id="${p.id}">
-    <h3>${esc(p.brand)} (#${p.id})</h3><p>${esc(p.provider_name || "Not synced yet")}<br>Cost $${p.cost_usd ?? "?"}<br>${profit(p)}</p>
-    <label>Name<input name="name" value="${esc(p.name)}" required></label>
-    <label>Price (₦)<input name="price_ngn" type="number" min="0" value="${p.price_ngn ?? ""}"></label>
-    <label>Manual stock (synced: ${p.provider_stock})<input name="manual_stock" type="number" min="0" value="${p.manual_stock ?? ""}"></label>
-    <label>Picture, up to 2 MB<input name="pic" type="file" accept="image/png,image/jpeg,image/webp"></label>
-    <label><input name="visible" type="checkbox" ${p.visible ? "checked" : ""}> Show on site</label>
-    <div class="row"><button>Save</button></div></form>`).join("");
+  const sold = orders.filter((o) => o.status === "delivered");
+  $("#stats").innerHTML = [["Products", items.length], ["On sale", items.filter((p) => p.on_sale).length],
+    ["Recent sales", sold.length], ["Sales value", naira(sold.reduce((t, o) => t + o.amount, 0))]]
+    .map(([k, v]) => `<div class="glass"><span>${k}</span><b>${v}</b></div>`).join("");
+  $("#brands").innerHTML = [...new Set(items.map((p) => p.brand))].map((b) => `<option value="${esc(b)}">`).join("");
+  const term = $("#find").value.toLowerCase();
+  $("#list").innerHTML = items.filter((p) => `${p.brand} ${p.name}`.toLowerCase().includes(term)).map((p) => `
+    <details class="glass item" data-id="${p.id}"><summary>
+      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<img src="/mark.svg" alt="">'}
+      <span><b>${esc(p.brand)} ${esc(p.name)}</b><small>${p.price_ngn ? naira(p.price_ngn) : "No price"} · ${stock(p)} in stock${p.on_sale ? " · On sale" : ""}${p.visible ? "" : " · Hidden"}</small></span>
+      <span class="btn quiet">Edit</span></summary>
+    <form><p>${p.source === "own" ? "Your own product" : esc(p.provider_name || "Not synced yet, so it can't be bought")}<br>${profit(p)}</p>
+      <label>Name<input name="name" value="${esc(p.name)}" required></label>
+      <label>Price (₦)<input name="price_ngn" type="number" min="1" value="${p.price_ngn ?? ""}"></label>
+      <label class="check"><input name="on_sale" type="checkbox" ${p.on_sale ? "checked" : ""}> Mark as On sale</label>
+      <label>Old price, crossed out (₦)<input name="old_price_ngn" type="number" min="0" value="${p.old_price_ngn ?? ""}"></label>
+      ${p.source === "own" ? `<label>Add codes, one per line<textarea name="codes" rows="4"></textarea></label>`
+        : `<label>Manual stock (synced: ${p.provider_stock})<input name="manual_stock" type="number" min="0" value="${p.manual_stock ?? ""}"></label>`}
+      <label>Picture, up to 2 MB<input name="pic" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="check"><input name="visible" type="checkbox" ${p.visible ? "checked" : ""}> Show on site</label>
+      <div class="row"><button class="wide">Save</button></div></form></details>`).join("") || "<p>Nothing found.</p>";
+  $("#orders").innerHTML = orders.map((o) => `<div class="glass card order"><div class="line"><b>${esc(o.title)}</b><span>${naira(o.amount)}</span></div>
+    <p>${new Date(o.created_at).toLocaleString("en-NG")} · ${esc(o.status)}<br><small>${esc(o.ref)}</small></p>
+    ${o.status === "processing" ? `<button class="quiet" data-refund="${esc(o.ref)}">Refund buyer</button>` : ""}</div>`).join("") || "<p>No orders yet.</p>";
 }
-async function load() { items = await api(); draw(); }
+async function load() { ({ products: items, orders } = await api()); draw(); }
 
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach((x) => {
+    x.setAttribute("aria-pressed", x === b); $("#" + x.dataset.tab).hidden = x !== b;
+  });
+  say("");
+}));
 $("#list").onsubmit = async (e) => {
   e.preventDefault();
-  const f = e.target, id = Number(f.dataset.id), v = (n) => f.elements.namedItem(n);
+  const f = e.target, id = Number(f.closest("[data-id]").dataset.id), v = (n) => f.elements.namedItem(n);
   try {
     say("Saving…");
     await api({ action: "save", id, name: v("name").value, price_ngn: v("price_ngn").value,
-      manual_stock: v("manual_stock").value, visible: v("visible").checked });
+      on_sale: v("on_sale").checked, old_price_ngn: v("old_price_ngn").value,
+      manual_stock: v("manual_stock")?.value, visible: v("visible").checked });
+    if (v("codes")?.value.trim()) await api({ action: "codes", id, codes: v("codes").value });
     const file = v("pic").files[0];
     if (file) {
       const up = await api({ action: "upload", id, type: file.type });
@@ -46,9 +70,20 @@ $("#list").onsubmit = async (e) => {
     await load(); say("Saved");
   } catch (err) { say(err.message); }
 };
+$("#new").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api({ action: "add", ...Object.fromEntries(new FormData(e.target)) }); e.target.reset(); await load(); say("Product added"); }
+  catch (err) { say(err.message); }
+};
+$("#orders").onclick = async (e) => {
+  const ref = e.target.dataset.refund;
+  if (!ref || !confirm("Check the order on ProxyVendor first. Refund this buyer?")) return;
+  try { await api({ action: "refund", ref }); await load(); say("Refunded"); } catch (err) { say(err.message); }
+};
 $("#sync").onclick = async () => {
   try { say("Syncing…"); const r = await api({ action: "sync" }); await load(); say(`Synced ${r.updated} products`); }
   catch (err) { say(`Sync failed: ${err.message}. You can type stock in manually.`); }
 };
 $("#rate").onchange = draw;
+$("#find").oninput = draw;
 load().catch((err) => say(err.message));

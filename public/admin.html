@@ -1,7 +1,17 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin | SurfProxyNet</title><link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/theme.css"></head><body>
-<nav class="glass"><a class="logo" href="/"><img src="/mark.svg" alt="">SurfProxy<b>Net</b></a><button id="sync">Sync stock</button></nav>
-<main><h2>Products</h2><p>Sign in with your admin email first. Leave manual stock blank to use the synced number.</p>
-<label for="rate">Naira per dollar, for profit estimates</label><input id="rate" type="number" value="1500" style="max-width:180px">
-<p id="msg" role="status"></p><div id="list" class="grid"></div></main>
+<nav class="glass"><a class="logo" href="/"><img src="/mark.svg" alt="">SurfProxy<b>Net</b></a><a class="btn quiet" href="/dashboard.html">Dashboard</a></nav>
+<main><h2>Admin</h2><div id="stats" class="stats"></div>
+<div class="tabs three"><button data-tab="products" aria-pressed="true">Products</button><button data-tab="add" aria-pressed="false">Add new</button><button data-tab="orders" aria-pressed="false">Orders</button></div>
+<p id="msg" class="note" role="status"></p>
+<section id="products"><div class="row"><button id="sync">Sync stock</button></div>
+<label for="find">Search</label><input id="find" type="search" placeholder="Brand or package">
+<label for="rate">Naira per dollar, for profit estimates</label><input id="rate" type="number" value="1500">
+<div id="list"></div></section>
+<section id="add" class="glass panel" hidden><h2>New product</h2><form id="new">
+<label>Category<input name="brand" list="brands" required placeholder="Pick one or type a new name"></label><datalist id="brands"></datalist>
+<label>Package name<input name="name" required></label><label>Price (₦)<input name="price_ngn" type="number" min="1" required></label>
+<div class="row"><button class="wide">Add product</button></div></form>
+<p>After adding it, open it under Products and paste its codes.</p></section>
+<section id="orders" hidden></section></main>
 <script type="module" src="/admin.js"></script></body></html>
