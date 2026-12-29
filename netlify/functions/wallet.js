@@ -1,4 +1,8 @@
-import { db, json } from "../lib/core.js";
+import { db, json, isAdmin } from "../lib/core.js";
+import { sendToProvider, recheck } from "../lib/orders.js";
+
+const ERRORS = { NO_FUNDS: "Not enough balance. Add funds first.", OUT_OF_STOCK: "That item just sold out.",
+  PRICE_CHANGED: "The price changed. Refresh and try again.", NOT_AVAILABLE: "That item isn't available right now." };
 import { flw, confirmDeposit } from "../lib/flw.js";
 
 export default async (req) => {
@@ -8,20 +12,26 @@ export default async (req) => {
   const user = auth?.user;
   if (!user) return json({ error: "Please sign in" }, 401);
   try {
+    const min = (await isAdmin(req)) ? 100 : 500;
     if (req.method === "GET") {
-      const [bal, hist] = await Promise.all([
+      const pending = await client.from("orders").select("*").eq("user_id", user.id).eq("status", "processing").limit(3);
+      for (const o of pending.data || []) await recheck(o);
+      const [bal, hist, orders] = await Promise.all([
         client.rpc("wallet_balance", { uid: user.id }),
         client.from("deposits").select("tx_ref,amount,status,created_at")
           .eq("user_id", user.id).order("created_at", { ascending: false }).limit(20),
+        client.from("orders").select("ref,title,amount,status,items,created_at")
+          .eq("user_id", user.id).order("created_at", { ascending: false }).limit(30),
       ]);
-      if (bal.error || hist.error) throw bal.error || hist.error;
-      return json({ balance: Number(bal.data), deposits: hist.data });
+      const failed = bal.error || hist.error || orders.error;
+      if (failed) throw failed;
+      return json({ balance: Number(bal.data), min, deposits: hist.data, orders: orders.data });
     }
     const b = await req.json();
     if (b.action === "deposit") {
       const amount = Number(b.amount);
-      if (!Number.isInteger(amount) || amount < 500 || amount > 500000)
-        return json({ error: "Enter ₦500 to ₦500,000" }, 400);
+      if (!Number.isInteger(amount) || amount < min || amount > 500000)
+        return json({ error: `Enter ₦${min} to ₦500,000` }, 400);
       const tx_ref = `spn-${crypto.randomUUID()}`;
       const { error } = await client.from("deposits").insert({ tx_ref, user_id: user.id, amount });
       if (error) throw error;
@@ -38,6 +48,20 @@ export default async (req) => {
         .eq("tx_ref", String(b.tx_ref)).eq("user_id", user.id).maybeSingle();
       if (!own) return json({ error: "Deposit not found" }, 404);
       return json({ status: await confirmDeposit(own.tx_ref, b.transaction_id) });
+    }
+    if (b.action === "buy") {
+      if (!/^[0-9a-f-]{36}$/.test(String(b.request))) return json({ error: "Refresh and try again" }, 400);
+      const ref = `spn-${b.request}`;
+      const before = await client.from("orders").select("status").eq("ref", ref).maybeSingle();
+      if (before.data) return json({ status: before.data.status });
+      const { data, error } = await client.rpc("place_order",
+        { p_user: user.id, p_product: Number(b.product_id), p_ref: ref, p_price: Number(b.price) });
+      if (error) {
+        const known = Object.keys(ERRORS).find((k) => error.message.includes(k));
+        if (known) return json({ error: ERRORS[known] }, 400);
+        throw error;
+      }
+      return json({ status: data.status === "processing" ? await sendToProvider(data) : data.status });
     }
     return json({ error: "Unknown action" }, 400);
   } catch (e) {

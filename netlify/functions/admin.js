@@ -6,17 +6,42 @@ export default async (req) => {
   const client = db();
   try {
     if (req.method === "GET") {
-      const { data, error } = await client.from("products").select("*").order("brand").order("id");
-      if (error) throw error;
-      return json(data);
+      const [products, orders] = await Promise.all([
+        client.from("products").select("*").order("brand").order("id"),
+        client.from("orders").select("*").order("created_at", { ascending: false }).limit(50),
+      ]);
+      if (products.error || orders.error) throw products.error || orders.error;
+      return json({ products: products.data, orders: orders.data });
     }
     const b = await req.json();
     if (b.action === "sync") return json({ updated: await syncStock() });
     if (b.action === "save") {
       const { error } = await client.from("products").update({
         name: String(b.name).slice(0, 60), price_ngn: whole(b.price_ngn),
-        manual_stock: whole(b.manual_stock), visible: !!b.visible,
+        visible: !!b.visible, on_sale: !!b.on_sale, old_price_ngn: whole(b.old_price_ngn),
+        ...(b.manual_stock === undefined ? {} : { manual_stock: whole(b.manual_stock) }),
       }).eq("id", b.id);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    if (b.action === "add") {
+      const brand = String(b.brand || "").trim().slice(0, 40), name = String(b.name || "").trim().slice(0, 60);
+      const price = whole(b.price_ngn);
+      if (!brand || !name || !price) return json({ error: "Category, name and price are needed" }, 400);
+      const { error } = await client.rpc("add_own_product", { p_brand: brand, p_name: name, p_price: price });
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    if (b.action === "codes") {
+      const codes = String(b.codes || "").split("\n").map((c) => c.trim()).filter(Boolean);
+      if (!codes.length) return json({ error: "Paste at least one code" }, 400);
+      const { data, error } = await client.rpc("add_codes", { p_id: Number(b.id), p_codes: codes });
+      if (error) throw error;
+      return json({ unused: data });
+    }
+    if (b.action === "refund") {
+      const { error } = await client.from("orders").update({ status: "refunded" })
+        .eq("ref", String(b.ref)).eq("status", "processing");
       if (error) throw error;
       return json({ ok: true });
     }
