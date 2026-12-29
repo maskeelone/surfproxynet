@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard | SurfProxyNet</title><link rel="stylesheet" href="/style.css"></head><body>
+<nav class="glass"><a class="logo" href="/">SurfProxyNet</a><a href="/">Shop</a><button id="out" class="quiet">Sign out</button></nav>
+<main><p id="who" style="margin-top:36px"></p>
+<section class="glass panel rise"><p>Wallet balance</p><div class="balance" id="balance">…</div></section>
+<section class="glass panel rise"><h2>Add money</h2>
+<div class="row chips"><button class="quiet" data-a="1000">₦1,000</button><button class="quiet" data-a="2500">₦2,500</button><button class="quiet" data-a="5000">₦5,000</button><button class="quiet" data-a="10000">₦10,000</button></div>
+<form id="form"><label for="amount">Amount (₦)</label><input id="amount" type="number" min="500" max="500000" step="1" required inputmode="numeric">
+<div class="row"><button id="go">Deposit with Flutterwave</button></div></form><p id="msg" role="status"></p></section>
+<section class="glass panel rise"><h2>Deposits</h2><div id="history"></div></section></main>
+<script type="module" src="/dashboard.js"></script></body></html>

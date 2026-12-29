@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in | SurfProxyNet</title><link rel="stylesheet" href="/style.css">
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script></head><body>
+<nav class="glass"><a class="logo" href="/">SurfProxyNet</a></nav>
+<main class="auth"><section class="glass panel rise">
+<h2 id="title">Welcome back</h2>
+<div class="tabs" id="tabs"><button type="button" data-m="in" aria-pressed="true">Sign in</button><button type="button" data-m="up" aria-pressed="false">Sign up</button></div>
+<button type="button" id="google" class="quiet wide">Continue with Google</button>
+<form id="form">
+<div id="emailbox"><label for="email">Email</label><input id="email" type="email" required autocomplete="email"></div>
+<div id="passbox"><label for="pass">Password</label><input id="pass" type="password" minlength="8" required autocomplete="current-password"></div>
+<div id="human"></div>
+<p id="msg" role="status"></p>
+<button id="go" class="wide">Sign in</button>
+<button type="button" id="forgot" class="link">Forgot password?</button>
+</form></section></main>
+<script type="module" src="/login.js"></script></body></html>
