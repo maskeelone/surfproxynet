@@ -1,4 +1,5 @@
 import { db, json, isAdmin, syncStock } from "../lib/core.js";
+import { installEmails } from "../lib/emails.js";
 const whole = (v) => v === "" || v == null ? null : Math.max(0, Math.round(Number(v)));
 
 export default async (req) => {
@@ -11,7 +12,13 @@ export default async (req) => {
         client.from("orders").select("*").order("created_at", { ascending: false }).limit(50),
       ]);
       if (products.error || orders.error) throw products.error || orders.error;
-      return json({ products: products.data, orders: orders.data });
+      const [traffic, users, free] = await Promise.all([
+        client.rpc("traffic"),
+        client.auth.admin.listUsers({ page: 1, perPage: 1 }),
+        client.from("free_socks").select("id,value").order("id", { ascending: false }).limit(200),
+      ]);
+      return json({ products: products.data, orders: orders.data, traffic: traffic.data || [],
+        users: users.data?.total ?? null, free: free.data || [] });
     }
     const b = await req.json();
     if (b.action === "sync") return json({ updated: await syncStock() });
@@ -45,6 +52,19 @@ export default async (req) => {
       if (error) throw error;
       return json({ ok: true });
     }
+    if (b.action === "free-add") {
+      const rows = String(b.lines || "").split("\n").map((v) => v.trim().slice(0, 300)).filter(Boolean).slice(0, 200);
+      if (!rows.length) return json({ error: "Paste at least one line" }, 400);
+      const { error } = await client.from("free_socks").insert(rows.map((value) => ({ value })));
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    if (b.action === "free-delete") {
+      const { error } = await client.from("free_socks").delete().eq("id", Number(b.id));
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    if (b.action === "emails") { await installEmails(); return json({ ok: true }); }
     if (b.action === "upload") {
       const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[b.type];
       if (!ext) return json({ error: "Use a PNG, JPG or WebP image" }, 400);
