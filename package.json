@@ -1,2 +1,4 @@
 { "name": "surfproxynet", "private": true, "type": "module",
-  "dependencies": { "@supabase/supabase-js": "^2" } }
+  "scripts": { "deploy": "wrangler deploy" },
+  "dependencies": { "@supabase/supabase-js": "^2" },
+  "devDependencies": { "wrangler": "^4" } }
