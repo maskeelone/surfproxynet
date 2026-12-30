@@ -1,0 +1,6 @@
+1-confirm-signup: Confirm your SurfProxyNet email
+2-reset-password: Reset your SurfProxyNet password
+3-magic-link: Your SurfProxyNet sign-in link
+4-invite: You're invited to SurfProxyNet
+5-change-email: Confirm your new email
+6-reauthentication: Your SurfProxyNet security code
