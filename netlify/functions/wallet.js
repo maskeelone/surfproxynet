@@ -23,7 +23,7 @@ export default async (req) => {
         client.from("orders").select("ref,title,amount,status,items,created_at")
           .eq("user_id", user.id).order("created_at", { ascending: false }).limit(30),
       ]);
-      const free = await client.from("free_socks").select("id,value,created_at").order("id", { ascending: false }).limit(100);
+      const free = await client.from("free_socks").select("*").order("id", { ascending: false }).limit(100);
       const failed = bal.error || hist.error || orders.error;
       if (failed) throw failed;
       return json({ balance: Number(bal.data), min, deposits: hist.data, orders: orders.data, free: free.data || [] });

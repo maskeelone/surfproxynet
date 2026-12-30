@@ -1,5 +1,6 @@
 import { db, json, isAdmin, syncStock } from "../lib/core.js";
 import { installEmails } from "../lib/emails.js";
+import { checkBatch } from "../lib/socks.js";
 const whole = (v) => v === "" || v == null ? null : Math.max(0, Math.round(Number(v)));
 
 export default async (req) => {
@@ -15,7 +16,7 @@ export default async (req) => {
       const [traffic, users, free] = await Promise.all([
         client.rpc("traffic"),
         client.auth.admin.listUsers({ page: 1, perPage: 1 }),
-        client.from("free_socks").select("id,value").order("id", { ascending: false }).limit(200),
+        client.from("free_socks").select("*").order("id", { ascending: false }).limit(200),
       ]);
       return json({ products: products.data, orders: orders.data, traffic: traffic.data || [],
         users: users.data?.total ?? null, free: free.data || [] });
@@ -53,12 +54,16 @@ export default async (req) => {
       return json({ ok: true });
     }
     if (b.action === "free-add") {
-      const rows = String(b.lines || "").split("\n").map((v) => v.trim().slice(0, 300)).filter(Boolean).slice(0, 200);
+      const rows = String(b.lines || "").split("\n").map((l) => {
+        const [value, country, state, city] = l.split("|").map((x) => x.trim().slice(0, 300));
+        return value && { value, country, state, city };
+      }).filter(Boolean).slice(0, 200);
       if (!rows.length) return json({ error: "Paste at least one line" }, 400);
-      const { error } = await client.from("free_socks").insert(rows.map((value) => ({ value })));
+      const { error } = await client.from("free_socks").insert(rows);
       if (error) throw error;
       return json({ ok: true });
     }
+    if (b.action === "free-check") return json(await checkBatch());
     if (b.action === "free-delete") {
       const { error } = await client.from("free_socks").delete().eq("id", Number(b.id));
       if (error) throw error;
