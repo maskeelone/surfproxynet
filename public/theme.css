@@ -107,3 +107,18 @@ textarea{font:inherit;width:100%;padding:11px 14px;border-radius:14px;border:1px
 /* make every button clearly look tappable */
 button.quiet,.btn.quiet{border:1.5px solid color-mix(in srgb,var(--ink) 45%,transparent);background:var(--bg);color:var(--ink)}
 button.link{text-decoration:underline;text-underline-offset:4px}
+
+/* support button, swipe panes, traffic */
+main{padding-bottom:96px}
+.swipe-tabs{margin-top:22px}
+#swipe{touch-action:pan-y;min-height:50vh}
+.slide{animation:rise .3s ease backwards}
+.tabs.five{display:flex;overflow-x:auto;border-radius:99px}
+.tabs.five button{flex:1 0 auto}
+.day{padding-bottom:6px}
+.day i{display:block;height:6px;border-radius:9px;background:var(--blue)}
+
+.side{position:fixed;right:10px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:5;display:flex;flex-direction:column;gap:10px}
+.side a{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--ink)}
+.side i{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:25px;box-shadow:0 5px 14px rgba(0,0,0,.25)}
+.side span{font-size:10px;font-weight:700;background:var(--bg);padding:1px 6px;border-radius:99px}

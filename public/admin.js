@@ -1,6 +1,6 @@
 import { $, esc, client, naira } from "./common.js";
 const sb = await client();
-let items = [], orders = [];
+let items = [], orders = [], traffic = [], users = null, free = [];
 
 async function api(body) {
   const { data } = await sb.auth.getSession();
@@ -22,6 +22,15 @@ function draw() {
   $("#stats").innerHTML = [["Products", items.length], ["On sale", items.filter((p) => p.on_sale).length],
     ["Recent sales", sold.length], ["Sales value", naira(sold.reduce((t, o) => t + o.amount, 0))]]
     .map(([k, v]) => `<div class="glass"><span>${k}</span><b>${v}</b></div>`).join("");
+  const today = traffic[0];
+  $("#traffic").innerHTML = !today ? "<p>Run update.sql to start counting.</p>" : `
+    <div class="stats">${[["Visitors today", today.visitors], ["Page views today", today.views], ["Signed-in users today", today.signed_in],
+      ["New sign-ups today", today.signups], ["All accounts", users ?? "?"], ["Sales today", naira(today.sales)]]
+      .map(([k, v]) => `<div class="glass"><span>${k}</span><b>${v}</b></div>`).join("")}</div>
+    <h3>Last 14 days</h3>` + traffic.map((d) => `<div class="day"><div class="line"><b>${new Date(d.day).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}</b>
+      <span>${d.visitors} visitors · ${d.signups} sign-ups · ${d.orders} sales</span></div>
+      <i style="width:${(100 * d.visitors) / Math.max(1, ...traffic.map((x) => x.visitors))}%"></i></div>`).join("");
+  $("#freelist").innerHTML = free.map((f) => `<div class="code"><code>${esc(f.value)}</code><button class="quiet" data-free="${f.id}">Delete</button></div>`).join("") || "<p>None added yet.</p>";
   $("#brands").innerHTML = [...new Set(items.map((p) => p.brand))].map((b) => `<option value="${esc(b)}">`).join("");
   const term = $("#find").value.toLowerCase();
   $("#list").innerHTML = items.filter((p) => `${p.brand} ${p.name}`.toLowerCase().includes(term)).map((p) => `
@@ -43,7 +52,7 @@ function draw() {
     <p>${new Date(o.created_at).toLocaleString("en-NG")} · ${esc(o.status)}<br><small>${esc(o.ref)}</small></p>
     ${o.status === "processing" ? `<button class="quiet" data-refund="${esc(o.ref)}">Refund buyer</button>` : ""}</div>`).join("") || "<p>No orders yet.</p>";
 }
-async function load() { ({ products: items, orders } = await api()); draw(); }
+async function load() { ({ products: items, orders, traffic = [], users, free = [] } = await api()); draw(); }
 
 document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => {
   document.querySelectorAll("[data-tab]").forEach((x) => {
@@ -87,3 +96,18 @@ $("#sync").onclick = async () => {
 $("#rate").onchange = draw;
 $("#find").oninput = draw;
 load().catch((err) => say(err.message));
+
+$("#freeform").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api({ action: "free-add", lines: $("#lines").value }); $("#lines").value = ""; await load(); say("Added"); }
+  catch (err) { say(err.message); }
+};
+$("#freelist").onclick = async (e) => {
+  const id = e.target.dataset.free;
+  if (!id) return;
+  try { await api({ action: "free-delete", id }); await load(); say("Deleted"); } catch (err) { say(err.message); }
+};
+$("#mails").onclick = async () => {
+  try { say("Installing…"); await api({ action: "emails" }); say("Email designs installed. Now delete the access token in Supabase and Netlify."); }
+  catch (err) { say(err.message); }
+};

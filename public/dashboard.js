@@ -29,6 +29,8 @@ async function load() {
   $("#orders").innerHTML = w.orders.map((o) => `<div class="glass card order"><div class="line"><b>${esc(o.title)}</b><span>${naira(o.amount)}</span></div>
     <p>${date(o.created_at)} · ${STATUS[o.status] || esc(o.status)}</p>
     ${o.items.map((c) => `<div class="code"><code>${esc(c)}</code><button class="quiet" data-copy="${esc(c)}">Copy</button></div>`).join("")}</div>`).join("") || "<p>No orders yet.</p>";
+  $("#free").innerHTML = (w.free || []).map((f) => `<div class="code"><code>${esc(f.value)}</code><button class="quiet" data-copy="${esc(f.value)}">Copy</button></div>`).join("")
+    || "<p>No free SOCKS yet. Check back soon.</p>";
   $("#history").innerHTML = w.deposits.map((d) => `<div class="line"><span>${date(d.created_at)}</span>
     <b>${naira(d.amount)}</b><span>${d.status === "successful" ? "Paid" : "Not confirmed"}</span></div>`).join("") || "<p>No deposits yet.</p>";
 }
@@ -82,3 +84,19 @@ if (session) {
   }
   load().catch((err) => say(err.message));
 }
+
+// Tap a tab or swipe sideways to switch
+function pane(name) {
+  for (const n of ["buy", "free"]) $("#pane-" + n).hidden = n !== name;
+  document.querySelectorAll("[data-pane]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.pane === name));
+  const el = $("#pane-" + name);
+  el.classList.remove("slide"); void el.offsetWidth; el.classList.add("slide");
+}
+document.querySelectorAll("[data-pane]").forEach((b) => (b.onclick = () => pane(b.dataset.pane)));
+let start;
+$("#swipe").ontouchstart = (e) => (start = [e.touches[0].clientX, e.touches[0].clientY]);
+$("#swipe").ontouchend = (e) => {
+  if (!start) return;
+  const dx = e.changedTouches[0].clientX - start[0], dy = e.changedTouches[0].clientY - start[1];
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) pane(dx < 0 ? "free" : "buy");
+};

@@ -4,8 +4,11 @@
 <main><p id="who"></p><p id="msg" class="note" role="status"></p>
 <div id="home">
 <section class="glass panel wallet rise"><div><p>Wallet balance</p><div class="balance" id="balance">…</div></div><a class="btn" href="#fund">Add fund +</a></section>
-<div id="shop"><p>Loading products…</p></div>
+<div class="tabs swipe-tabs"><button type="button" data-pane="buy" aria-pressed="true">Buy proxies</button><button type="button" data-pane="free" aria-pressed="false">Free SOCKS</button></div>
+<div id="swipe">
+<div id="pane-buy"><div id="shop"><p>Loading products…</p></div>
 <h2>My orders</h2><div id="orders"></div></div>
+<div id="pane-free" hidden><h2>Free SOCKS</h2><div id="free"></div></div></div></div>
 <div id="fund" hidden>
 <p><a class="btn quiet" href="#">← Back</a></p>
 <section class="glass panel rise"><h2>Add money</h2>

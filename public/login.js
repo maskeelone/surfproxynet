@@ -2,6 +2,7 @@ import { $, config, client } from "./common.js";
 let mode = "in", captcha = "", widget;
 const say = (t) => ($("#msg").textContent = t);
 const recovering = location.hash.includes("type=recovery");
+const linkError = new URLSearchParams(location.hash.slice(1)).get("error_code");
 const sb = await client();
 const { turnstile: siteKey, google: googleId } = await config;
 
@@ -75,4 +76,5 @@ if (recovering) setMode("new");
 else if ((await sb.auth.getSession()).data.session) location.replace("/dashboard.html");
 else { setMode(location.hash === "#up" ? "up" : "in"); }
 drawCaptcha();
+if (linkError) { setMode("reset"); say("That link expired or was already used. Request a new one."); }
 if (!recovering) drawGoogle();

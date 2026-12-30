@@ -4,7 +4,9 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.char
 export const config = fetch("/api/config").then((r) => r.json());
 export async function client() {
   const c = await config;
-  return createClient(c.url, c.key);
+  const sb = createClient(c.url, c.key);
+  countVisit(sb);
+  return sb;
 }
 
 export const naira = (n) => "₦" + Number(n).toLocaleString("en-NG");
@@ -27,4 +29,33 @@ export async function products() {
   const res = await fetch("/api/products");
   if (!res.ok) throw new Error("Products couldn't load. Refresh to try again.");
   return res.json();
+}
+
+// A reset link that lands on the wrong page still opens the new-password form
+if (location.hash.includes("type=recovery") && !location.pathname.startsWith("/login"))
+  location.replace("/login.html" + location.hash);
+// Expired or already-used email links arrive with an error in the address
+if (location.hash.includes("error_code=") && !location.pathname.startsWith("/login"))
+  location.replace("/login.html" + location.hash);
+
+let counted = false;
+async function countVisit(sb) {
+  if (counted || location.pathname.startsWith("/admin")) return;
+  counted = true;
+  try {
+    let v = localStorage.getItem("spn-visitor");
+    if (!v) localStorage.setItem("spn-visitor", (v = crypto.randomUUID()));
+    const token = (await sb.auth.getSession()).data.session?.access_token;
+    await fetch("/api/visit", { method: "POST", body: JSON.stringify({ v }),
+      headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {} // counting must never break the page
+}
+
+if (!location.pathname.startsWith("/admin")) {
+  document.head.insertAdjacentHTML("beforeend", '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">');
+  document.body.insertAdjacentHTML("beforeend", `<nav class="side" aria-label="Contact us">${[
+    ["https://wa.me/2349031251624", "Support", "whatsapp", "#25d366"],
+    ["https://t.me/surfproxynet", "Telegram", "telegram", "#229ed9"],
+    ["https://whatsapp.com/channel/0029Vb9bzHH2P59hzNhjX00r", "Channel", "whatsapp", "#128c7e"],
+  ].map(([url, label, icon, color]) => `<a href="${url}" target="_blank" rel="noopener"><i class="fa-brands fa-${icon}" style="background:${color}" aria-hidden="true"></i><span>${label}</span></a>`).join("")}</nav>`);
 }

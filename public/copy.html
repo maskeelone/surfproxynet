@@ -1,0 +1,231 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Copy code</title><link rel="stylesheet" href="/theme.css"></head><body><main><h2>Database</h2><section class="glass panel"><h2>1. wallet.sql (skip if already run)</h2><textarea id="wallet.sql" rows="3" readonly>create table public.deposits (
+  tx_ref text primary key,
+  user_id uuid not null references auth.users(id),
+  amount integer not null check (amount &gt; 0),
+  status text not null default &#x27;pending&#x27;,
+  flw_id text,
+  created_at timestamptz not null default now()
+);
+alter table public.deposits enable row level security;  -- server access only
+grant all on public.deposits to service_role;
+
+create function public.wallet_balance(uid uuid) returns bigint
+language sql stable set search_path = &#x27;&#x27; as
+$$ select coalesce(sum(amount),0) from public.deposits where user_id = uid and status = &#x27;successful&#x27; $$;
+revoke execute on function public.wallet_balance(uuid) from public, anon, authenticated;
+grant execute on function public.wallet_balance(uuid) to service_role;
+</textarea><div class="row"><button data-c="wallet.sql">Copy code</button></div></section><section class="glass panel"><h2>2. upgrade.sql (skip if already run)</h2><textarea id="upgrade.sql" rows="3" readonly>-- Run once, after wallet.sql
+alter table public.products
+  add column source text not null default &#x27;provider&#x27;,
+  add column on_sale boolean not null default false,
+  add column old_price_ngn integer;
+
+create sequence public.own_product_id start 1000000;
+
+create table public.orders (
+  ref text primary key,
+  user_id uuid not null references auth.users(id),
+  product_id bigint not null references public.products(id),
+  title text not null,
+  amount integer not null check (amount &gt; 0),
+  status text not null default &#x27;processing&#x27;,   -- processing | delivered | refunded
+  items jsonb not null default &#x27;[]&#x27;,
+  created_at timestamptz not null default now()
+);
+create table public.product_codes (
+  id bigint generated always as identity primary key,
+  product_id bigint not null references public.products(id),
+  code text not null,
+  order_ref text
+);
+alter table public.orders enable row level security;
+alter table public.product_codes enable row level security;
+grant all on public.orders, public.product_codes to service_role;
+grant usage on sequence public.own_product_id to service_role;
+
+create or replace function public.wallet_balance(uid uuid) returns bigint
+language sql stable set search_path = &#x27;&#x27; as $$
+  select coalesce((select sum(amount) from public.deposits where user_id = uid and status = &#x27;successful&#x27;),0)
+       - coalesce((select sum(amount) from public.orders where user_id = uid and status &lt;&gt; &#x27;refunded&#x27;),0)
+$$;
+
+create function public.add_own_product(p_brand text, p_name text, p_price integer) returns bigint
+language sql set search_path = &#x27;&#x27; as $$
+  insert into public.products (id, brand, name, price_ngn, source, visible)
+  values (nextval(&#x27;public.own_product_id&#x27;), p_brand, p_name, p_price, &#x27;own&#x27;, true)
+  returning id
+$$;
+
+create function public.add_codes(p_id bigint, p_codes text[]) returns integer
+language plpgsql set search_path = &#x27;&#x27; as $$
+declare n integer;
+begin
+  perform 1 from public.products where id = p_id and source = &#x27;own&#x27; for update;
+  if not found then raise exception &#x27;NOT_AVAILABLE&#x27;; end if;
+  insert into public.product_codes (product_id, code) select p_id, unnest(p_codes);
+  select count(*) into n from public.product_codes where product_id = p_id and order_ref is null;
+  update public.products set provider_stock = n where id = p_id;
+  return n;
+end $$;
+
+-- Takes the money and reserves the item in one step, so a wallet can&#x27;t be spent twice
+create function public.place_order(p_user uuid, p_product bigint, p_ref text, p_price integer)
+returns public.orders language plpgsql set search_path = &#x27;&#x27; as $$
+declare p public.products; o public.orders; c_id bigint; c_code text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_user::text, 0));
+  select * into o from public.orders where ref = p_ref and user_id = p_user;
+  if found then return o; end if;
+  select * into p from public.products where id = p_product and visible for update;
+  if not found or p.price_ngn is null or p.price_ngn &lt;= 0 then raise exception &#x27;NOT_AVAILABLE&#x27;; end if;
+  if p.price_ngn &lt;&gt; p_price then raise exception &#x27;PRICE_CHANGED&#x27;; end if;
+  if coalesce(p.manual_stock, p.provider_stock) &lt; 1 then raise exception &#x27;OUT_OF_STOCK&#x27;; end if;
+  if public.wallet_balance(p_user) &lt; p.price_ngn then raise exception &#x27;NO_FUNDS&#x27;; end if;
+
+  insert into public.orders (ref, user_id, product_id, title, amount)
+  values (p_ref, p_user, p.id, p.brand || &#x27; &#x27; || p.name, p.price_ngn) returning * into o;
+
+  if p.source = &#x27;own&#x27; then
+    select id, code into c_id, c_code from public.product_codes
+      where product_id = p.id and order_ref is null order by id limit 1 for update;
+    if not found then raise exception &#x27;OUT_OF_STOCK&#x27;; end if;
+    update public.product_codes set order_ref = p_ref where id = c_id;
+    update public.orders set status = &#x27;delivered&#x27;, items = jsonb_build_array(c_code)
+      where ref = p_ref returning * into o;
+  elsif p.provider_name is null then
+    raise exception &#x27;NOT_AVAILABLE&#x27;;  -- never synced, so the provider id is unconfirmed
+  end if;
+
+  update public.products set provider_stock = greatest(provider_stock - 1, 0),
+    manual_stock = case when manual_stock is null then null else greatest(manual_stock - 1, 0) end
+    where id = p.id;
+  return o;
+end $$;
+
+revoke execute on function public.add_own_product(text,text,integer), public.add_codes(bigint,text[]),
+  public.place_order(uuid,bigint,text,integer) from public, anon, authenticated;
+grant execute on function public.add_own_product(text,text,integer), public.add_codes(bigint,text[]),
+  public.place_order(uuid,bigint,text,integer) to service_role;
+</textarea><div class="row"><button data-c="upgrade.sql">Copy code</button></div></section><section class="glass panel"><h2>3. update.sql (run this one now)</h2><textarea id="update.sql" rows="3" readonly>-- Safe to run more than once. Run after wallet.sql and upgrade.sql.
+create table if not exists public.visits (
+  day date not null, visitor uuid not null, user_id uuid, views integer not null default 1,
+  primary key (day, visitor)
+);
+create table if not exists public.free_socks (
+  id bigint generated always as identity primary key,
+  value text not null, created_at timestamptz not null default now()
+);
+alter table public.visits enable row level security;
+alter table public.free_socks enable row level security;
+grant all on public.visits, public.free_socks to service_role;
+
+create or replace function public.log_visit(p_visitor uuid, p_user uuid) returns void
+language sql set search_path = &#x27;&#x27; as $$
+  insert into public.visits (day, visitor, user_id)
+  values ((now() at time zone &#x27;Africa/Lagos&#x27;)::date, p_visitor, p_user)
+  on conflict (day, visitor) do update
+    set views = public.visits.views + 1, user_id = coalesce(excluded.user_id, public.visits.user_id)
+$$;
+
+create or replace function public.traffic()
+returns table (day date, visitors bigint, views bigint, signed_in bigint, signups bigint, orders bigint, sales bigint)
+language sql stable security definer set search_path = &#x27;&#x27; as $$
+  select d::date,
+    (select count(*) from public.visits v where v.day = d::date),
+    (select coalesce(sum(v.views),0)::bigint from public.visits v where v.day = d::date),
+    (select count(distinct v.user_id) from public.visits v where v.day = d::date),
+    (select count(*) from auth.users u where (u.created_at at time zone &#x27;Africa/Lagos&#x27;)::date = d::date),
+    (select count(*) from public.orders o where o.status = &#x27;delivered&#x27; and (o.created_at at time zone &#x27;Africa/Lagos&#x27;)::date = d::date),
+    (select coalesce(sum(o.amount),0)::bigint from public.orders o where o.status = &#x27;delivered&#x27; and (o.created_at at time zone &#x27;Africa/Lagos&#x27;)::date = d::date)
+  from generate_series((now() at time zone &#x27;Africa/Lagos&#x27;)::date - 13, (now() at time zone &#x27;Africa/Lagos&#x27;)::date, interval &#x27;1 day&#x27;) d
+  order by 1 desc
+$$;
+revoke execute on function public.log_visit(uuid,uuid), public.traffic() from public, anon, authenticated;
+grant execute on function public.log_visit(uuid,uuid), public.traffic() to service_role;
+</textarea><div class="row"><button data-c="update.sql">Copy code</button></div></section><h2>Emails</h2><section class="glass panel"><h2>Email: confirm signup</h2><p>Subject: Confirm your SurfProxyNet email</p><textarea id="emails/1-confirm-signup.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;Confirm your email&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;Welcome to SurfProxyNet. Tap the button to activate your account.&lt;/p&gt;
+&lt;a href=&quot;{{ .ConfirmationURL }}&quot; style=&quot;display:inline-block;background:#0a63ff;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:999px;&quot;&gt;Confirm my email&lt;/a&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, you can safely ignore this email.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/1-confirm-signup.html">Copy code</button></div></section><section class="glass panel"><h2>Email: reset password</h2><p>Subject: Reset your SurfProxyNet password</p><textarea id="emails/2-reset-password.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;Reset your password&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;We received a request to change the password for {{ .Email }}.&lt;/p&gt;
+&lt;a href=&quot;{{ .ConfirmationURL }}&quot; style=&quot;display:inline-block;background:#0a63ff;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:999px;&quot;&gt;Choose a new password&lt;/a&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, you can safely ignore this email. Your password stays the same.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/2-reset-password.html">Copy code</button></div></section><section class="glass panel"><h2>Email: magic link</h2><p>Subject: Your SurfProxyNet sign-in link</p><textarea id="emails/3-magic-link.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;Your sign-in link&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;Tap the button to sign in to SurfProxyNet.&lt;/p&gt;
+&lt;a href=&quot;{{ .ConfirmationURL }}&quot; style=&quot;display:inline-block;background:#0a63ff;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:999px;&quot;&gt;Sign in&lt;/a&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, you can safely ignore this email.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/3-magic-link.html">Copy code</button></div></section><section class="glass panel"><h2>Email: invite</h2><p>Subject: You&#x27;re invited to SurfProxyNet</p><textarea id="emails/4-invite.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;You&#x27;re invited&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;You&#x27;ve been invited to join SurfProxyNet.&lt;/p&gt;
+&lt;a href=&quot;{{ .ConfirmationURL }}&quot; style=&quot;display:inline-block;background:#0a63ff;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:999px;&quot;&gt;Accept invite&lt;/a&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, you can safely ignore this email.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/4-invite.html">Copy code</button></div></section><section class="glass panel"><h2>Email: change email</h2><p>Subject: Confirm your new email</p><textarea id="emails/5-change-email.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;Confirm your new email&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;Confirm changing your email from {{ .Email }} to {{ .NewEmail }}.&lt;/p&gt;
+&lt;a href=&quot;{{ .ConfirmationURL }}&quot; style=&quot;display:inline-block;background:#0a63ff;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:999px;&quot;&gt;Confirm change&lt;/a&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, don&#x27;t tap the button. Change your password.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/5-change-email.html">Copy code</button></div></section><section class="glass panel"><h2>Email: reauthentication</h2><p>Subject: Your SurfProxyNet security code</p><textarea id="emails/6-reauthentication.html" rows="3" readonly>&lt;!doctype html&gt;
+&lt;html&gt;&lt;body style=&quot;margin:0;padding:0;background:#f2f5fb;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;background:#f2f5fb;font-family:Helvetica,Arial,sans-serif;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:24px 12px;&quot;&gt;
+&lt;table role=&quot;presentation&quot; width=&quot;100%&quot; cellpadding=&quot;0&quot; cellspacing=&quot;0&quot; style=&quot;max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #dfe5f0;&quot;&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;background:#000000;padding:20px;&quot;&gt;&lt;img src=&quot;https://surfproxynet.shop/logo-email.png&quot; width=&quot;260&quot; alt=&quot;SurfProxyNet&quot; style=&quot;display:block;width:260px;max-width:100%;height:auto;color:#ffffff;&quot;&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td style=&quot;padding:32px 28px;color:#0b0f19;&quot;&gt;
+&lt;h1 style=&quot;margin:0 0 12px;font-size:24px;line-height:1.25;&quot;&gt;Your security code&lt;/h1&gt;
+&lt;p style=&quot;margin:0 0 24px;font-size:16px;line-height:1.6;color:#4a5060;&quot;&gt;Enter this code to continue:&lt;/p&gt;
+&lt;p style=&quot;margin:0;font-size:32px;font-weight:bold;letter-spacing:6px;&quot;&gt;{{ .Token }}&lt;/p&gt;
+&lt;p style=&quot;margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7180;&quot;&gt;If you didn&#x27;t ask for this, you can safely ignore this email.&lt;/p&gt;
+&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td align=&quot;center&quot; style=&quot;padding:16px;border-top:1px solid #dfe5f0;font-size:12px;color:#6b7180;&quot;&gt;SurfProxyNet &amp;middot; &lt;a href=&quot;https://surfproxynet.shop&quot; style=&quot;color:#0a63ff;&quot;&gt;surfproxynet.shop&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;
+</textarea><div class="row"><button data-c="emails/6-reauthentication.html">Copy code</button></div></section></main>
+<script>document.onclick=async e=>{const id=e.target.dataset.c;if(!id)return;await navigator.clipboard.writeText(document.getElementById(id).value);e.target.textContent="Copied"}</script></body></html>
