@@ -109,12 +109,12 @@ $("#freelist").onclick = async (e) => {
   try { await api({ action: "free-delete", id }); await load(); say("Deleted"); } catch (err) { say(err.message); }
 };
 $("#mails").onclick = async () => {
-  try { say("Installing…"); await api({ action: "emails" }); say("Email designs installed. Now delete the access token in Supabase and Netlify."); }
+  try { say("Installing…"); await api({ action: "emails" }); say("Email designs installed. Now delete the access token in Supabase and Cloudflare."); }
   catch (err) { say(err.message); }
 };
 $("#check").onclick = async () => {
   $("#check").disabled = true;
-  try { say("Checking…"); const r = await api({ action: "free-check" }); await load(); say(`Checked ${r.checked}: ${r.online} online. Tap again for the next batch if you have more than 40.`); }
+  try { say("Checking…"); const r = await api({ action: "free-check" }); await load(); say(`Checked ${r.checked}: ${r.online} online. Tap again for the next batch if you have more than 15.`); }
   catch (err) { say(err.message); }
   $("#check").disabled = false;
 };
