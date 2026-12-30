@@ -1,5 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Copy code</title><link rel="stylesheet" href="/theme.css"></head><body><main><h2>Database</h2><section class="glass panel"><h2>1. wallet.sql (skip if already run)</h2><textarea id="wallet.sql" rows="3" readonly>create table public.deposits (
+<title>Copy code</title><link rel="stylesheet" href="/theme.css"></head><body><main><h2>Database</h2><section class="glass panel"><h2>Free SOCKS update (run this one)</h2><textarea id="socks.sql" rows="3" readonly>-- Safe to run more than once
+create table if not exists public.free_socks (
+  id bigint generated always as identity primary key,
+  value text not null, created_at timestamptz not null default now()
+);
+alter table public.free_socks
+  add column if not exists country text, add column if not exists state text,
+  add column if not exists city text, add column if not exists online boolean,
+  add column if not exists checked_at timestamptz;
+alter table public.free_socks enable row level security;
+grant all on public.free_socks to service_role;
+</textarea><div class="row"><button data-c="socks.sql">Copy code</button></div></section><section class="glass panel"><h2>1. wallet.sql (skip if already run)</h2><textarea id="wallet.sql" rows="3" readonly>create table public.deposits (
   tx_ref text primary key,
   user_id uuid not null references auth.users(id),
   amount integer not null check (amount &gt; 0),
@@ -107,7 +118,7 @@ revoke execute on function public.add_own_product(text,text,integer), public.add
   public.place_order(uuid,bigint,text,integer) from public, anon, authenticated;
 grant execute on function public.add_own_product(text,text,integer), public.add_codes(bigint,text[]),
   public.place_order(uuid,bigint,text,integer) to service_role;
-</textarea><div class="row"><button data-c="upgrade.sql">Copy code</button></div></section><section class="glass panel"><h2>3. update.sql (run this one now)</h2><textarea id="update.sql" rows="3" readonly>-- Safe to run more than once. Run after wallet.sql and upgrade.sql.
+</textarea><div class="row"><button data-c="upgrade.sql">Copy code</button></div></section><section class="glass panel"><h2>3. update.sql</h2><textarea id="update.sql" rows="3" readonly>-- Safe to run more than once. Run after wallet.sql and upgrade.sql.
 create table if not exists public.visits (
   day date not null, visitor uuid not null, user_id uuid, views integer not null default 1,
   primary key (day, visitor)

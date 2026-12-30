@@ -25,6 +25,12 @@ export function shopHtml(items, action) {
       ${action(p)}</article>`;
   }).join("")}</div>`).join("") || "<p>No products yet.</p>";
 }
+export function socksTable(rows, button) {
+  const badge = (o) => o === true ? '<b class="state on">Online</b>' : o === false ? '<b class="state off">Offline</b>' : '<b class="state">Not checked</b>';
+  return `<div class="glass socks"><div class="sr head"><span>Country</span><span>State</span><span>City</span><span>Status</span></div>${rows.map((f) => `
+    <div class="sr"><span>${esc(f.country || "-")}</span><span>${esc(f.state || "-")}</span><span>${esc(f.city || "-")}</span>${badge(f.online)}</div>
+    <div class="code"><code>${esc(f.value)}</code>${button(f)}</div>`).join("")}</div>`;
+}
 export async function products() {
   const res = await fetch("/api/products");
   if (!res.ok) throw new Error("Products couldn't load. Refresh to try again.");
@@ -53,9 +59,9 @@ async function countVisit(sb) {
 
 if (!location.pathname.startsWith("/admin")) {
   document.head.insertAdjacentHTML("beforeend", '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">');
-  document.body.insertAdjacentHTML("beforeend", `<nav class="side" aria-label="Contact us">${[
+  document.body.insertAdjacentHTML("beforeend", `<div class="side">${[
     ["https://wa.me/2349031251624", "Support", "whatsapp", "#25d366"],
     ["https://t.me/surfproxynet", "Telegram", "telegram", "#229ed9"],
     ["https://whatsapp.com/channel/0029Vb9bzHH2P59hzNhjX00r", "Channel", "whatsapp", "#128c7e"],
-  ].map(([url, label, icon, color]) => `<a href="${url}" target="_blank" rel="noopener"><i class="fa-brands fa-${icon}" style="background:${color}" aria-hidden="true"></i><span>${label}</span></a>`).join("")}</nav>`);
+  ].map(([url, label, icon, color]) => `<a href="${url}" target="_blank" rel="noopener"><i class="fa-brands fa-${icon}" style="background:${color}" aria-hidden="true"></i><span>${label}</span></a>`).join("")}</div>`);
 }

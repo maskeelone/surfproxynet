@@ -1,4 +1,4 @@
-import { $, esc, client, naira } from "./common.js";
+import { $, esc, client, naira, socksTable } from "./common.js";
 const sb = await client();
 let items = [], orders = [], traffic = [], users = null, free = [];
 
@@ -30,7 +30,8 @@ function draw() {
     <h3>Last 14 days</h3>` + traffic.map((d) => `<div class="day"><div class="line"><b>${new Date(d.day).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}</b>
       <span>${d.visitors} visitors · ${d.signups} sign-ups · ${d.orders} sales</span></div>
       <i style="width:${(100 * d.visitors) / Math.max(1, ...traffic.map((x) => x.visitors))}%"></i></div>`).join("");
-  $("#freelist").innerHTML = free.map((f) => `<div class="code"><code>${esc(f.value)}</code><button class="quiet" data-free="${f.id}">Delete</button></div>`).join("") || "<p>None added yet.</p>";
+  $("#freelist").innerHTML = free.length
+    ? socksTable(free, (f) => `<button class="quiet" data-free="${f.id}">Delete</button>`) : "<p>None added yet.</p>";
   $("#brands").innerHTML = [...new Set(items.map((p) => p.brand))].map((b) => `<option value="${esc(b)}">`).join("");
   const term = $("#find").value.toLowerCase();
   $("#list").innerHTML = items.filter((p) => `${p.brand} ${p.name}`.toLowerCase().includes(term)).map((p) => `
@@ -110,4 +111,10 @@ $("#freelist").onclick = async (e) => {
 $("#mails").onclick = async () => {
   try { say("Installing…"); await api({ action: "emails" }); say("Email designs installed. Now delete the access token in Supabase and Netlify."); }
   catch (err) { say(err.message); }
+};
+$("#check").onclick = async () => {
+  $("#check").disabled = true;
+  try { say("Checking…"); const r = await api({ action: "free-check" }); await load(); say(`Checked ${r.checked}: ${r.online} online. Tap again for the next batch if you have more than 40.`); }
+  catch (err) { say(err.message); }
+  $("#check").disabled = false;
 };

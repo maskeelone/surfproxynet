@@ -1,4 +1,4 @@
-import { $, esc, client, naira, products, shopHtml } from "./common.js";
+import { $, esc, client, naira, products, shopHtml, socksTable } from "./common.js";
 const sb = await client();
 const { data: { session } } = await sb.auth.getSession();
 if (!session) location.replace("/login.html");
@@ -29,8 +29,9 @@ async function load() {
   $("#orders").innerHTML = w.orders.map((o) => `<div class="glass card order"><div class="line"><b>${esc(o.title)}</b><span>${naira(o.amount)}</span></div>
     <p>${date(o.created_at)} · ${STATUS[o.status] || esc(o.status)}</p>
     ${o.items.map((c) => `<div class="code"><code>${esc(c)}</code><button class="quiet" data-copy="${esc(c)}">Copy</button></div>`).join("")}</div>`).join("") || "<p>No orders yet.</p>";
-  $("#free").innerHTML = (w.free || []).map((f) => `<div class="code"><code>${esc(f.value)}</code><button class="quiet" data-copy="${esc(f.value)}">Copy</button></div>`).join("")
-    || "<p>No free SOCKS yet. Check back soon.</p>";
+  $("#free").innerHTML = w.free?.length
+    ? socksTable(w.free, (f) => `<button class="quiet" data-copy="${esc(f.value)}">Copy</button>`)
+    : "<p>No free SOCKS yet. Check back soon.</p>";
   $("#history").innerHTML = w.deposits.map((d) => `<div class="line"><span>${date(d.created_at)}</span>
     <b>${naira(d.amount)}</b><span>${d.status === "successful" ? "Paid" : "Not confirmed"}</span></div>`).join("") || "<p>No deposits yet.</p>";
 }

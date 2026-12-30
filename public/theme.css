@@ -122,3 +122,17 @@ main{padding-bottom:96px}
 .side a{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--ink)}
 .side i{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:25px;box-shadow:0 5px 14px rgba(0,0,0,.25)}
 .side span{font-size:10px;font-weight:700;background:var(--bg);padding:1px 6px;border-radius:99px}
+
+/* all admin tabs visible without sideways scrolling */
+.tabs.five{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible;border-radius:24px}
+/* show whole product pictures instead of cropping them */
+.card img{object-fit:contain;background:#fff}
+
+/* free socks table */
+.socks{overflow:hidden;border-radius:22px;margin-bottom:12px}
+.sr{display:grid;grid-template-columns:1.2fr 1fr 1fr .9fr;gap:6px;align-items:center;padding:10px 12px;font-size:13px;overflow-wrap:anywhere}
+.sr.head{background:var(--ink);color:var(--bg);font-weight:700;font-size:12px}
+.socks .code{margin:0;padding:0 12px 12px;border-bottom:1px solid var(--edge)}
+.socks code{font-size:12px;min-width:0}
+.state{justify-self:start;border-radius:99px;padding:3px 8px;font-size:11px;color:#fff;background:#6b7180}
+.state.on{background:#0d8a43}.state.off{background:#c62f2f}
