@@ -55,6 +55,7 @@ document.addEventListener("click", async (e) => {
   say("Placing your order…");
   try {
     const r = await api({ action: "buy", product_id: p.id, price: p.price_ngn, request: crypto.randomUUID() });
+    if (r.status === "delivered") await showOrder();
     say({ delivered: "Done. Your code is under My orders.", processing: "Order received. Check My orders shortly.",
       refunded: "The order failed and your money is back in your wallet." }[r.status]);
   } catch (err) { say(err.message); }
@@ -101,3 +102,19 @@ $("#swipe").ontouchend = (e) => {
   const dx = e.changedTouches[0].clientX - start[0], dy = e.changedTouches[0].clientY - start[1];
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) pane(dx < 0 ? "free" : "buy");
 };
+
+// Popup after a successful purchase
+async function showOrder() {
+  const order = (await api()).orders.find((o) => o.status === "delivered");
+  if (!order) return;
+  const box = document.createElement("dialog");
+  box.className = "done";
+  box.innerHTML = `<div class="tick">✓</div><h2>Order successful</h2>
+    <p>${esc(order.title)} · ${naira(order.amount)}</p>
+    ${order.items.map((c) => `<div class="code"><code>${esc(c)}</code><button class="quiet" data-copy="${esc(c)}">Copy</button></div>`).join("")}
+    <button class="wide">Done</button>`;
+  box.querySelector(".wide").onclick = () => box.close();
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
+}

@@ -136,3 +136,7 @@ main{padding-bottom:96px}
 .socks code{font-size:12px;min-width:0}
 .state{justify-self:start;border-radius:99px;padding:3px 8px;font-size:11px;color:#fff;background:#6b7180}
 .state.on{background:#0d8a43}.state.off{background:#c62f2f}
+
+dialog.done{text-align:center;background:var(--bg);border:1px solid var(--edge);border-radius:28px}
+.done h2{margin:0}
+.tick{width:58px;height:58px;margin:0 auto 12px;border-radius:50%;background:#0d8a43;color:#fff;font-size:30px;display:grid;place-items:center}
